@@ -4,6 +4,7 @@ import type { Transaction, Category } from '../types/transaction';
 import CategoryDropdown from './CategoryDropdown.vue';
 import CategoryBadge from './CategoryBadge.vue';
 import { useTransactionGrouping } from '../composables/useTransactionGrouping';
+import { parseLocalDate, todayISO } from '../utils/dates';
 
 const props = defineProps<{
   transactions: Transaction[];
@@ -136,7 +137,7 @@ const showAllCategories = ref(false);
 
 // New transaction form state
 const newTransaction = ref({
-  date: new Date().toISOString().split('T')[0], // Today's date in YYYY-MM-DD format
+  date: todayISO(), // Today's date in YYYY-MM-DD format
   description: '',
   amount: '',
   transactionType: 'Debit' as 'Debit' | 'Credit',
@@ -149,7 +150,7 @@ const { groupByDescription, toggleGroup, expandedGroups } = useTransactionGroupi
 const availableYears = computed(() => {
   const years = new Set<string>();
   props.transactions.forEach(t => {
-    const year = new Date(t.date).getFullYear().toString();
+    const year = parseLocalDate(t.date).getFullYear().toString();
     years.add(year);
   });
   return Array.from(years).sort((a, b) => b.localeCompare(a)); // Descending
@@ -159,7 +160,7 @@ const availableYears = computed(() => {
 const availableMonths = computed(() => {
   const months = new Set<string>();
   props.transactions.forEach(t => {
-    const month = new Date(t.date).toLocaleString('en-US', { month: 'long' });
+    const month = parseLocalDate(t.date).toLocaleString('en-US', { month: 'long' });
     months.add(month);
   });
   // Sort by month order
@@ -200,7 +201,7 @@ const filteredTransactions = computed(() => {
   if (selectedDateRange.value) {
     const range = getDateRange(selectedDateRange.value as DateRangeOption);
     filtered = filtered.filter(t => {
-      const date = new Date(t.date);
+      const date = parseLocalDate(t.date);
       return date >= range.start && date <= range.end;
     });
   }
@@ -208,7 +209,7 @@ const filteredTransactions = computed(() => {
   // Filter by year (only if no date range selected)
   if (!selectedDateRange.value && selectedYears.value.size > 0) {
     filtered = filtered.filter(t => {
-      const year = new Date(t.date).getFullYear().toString();
+      const year = parseLocalDate(t.date).getFullYear().toString();
       return selectedYears.value.has(year);
     });
   }
@@ -216,7 +217,7 @@ const filteredTransactions = computed(() => {
   // Filter by month (only if no date range selected)
   if (!selectedDateRange.value && selectedMonths.value.size > 0) {
     filtered = filtered.filter(t => {
-      const month = new Date(t.date).toLocaleString('en-US', { month: 'long' });
+      const month = parseLocalDate(t.date).toLocaleString('en-US', { month: 'long' });
       return selectedMonths.value.has(month);
     });
   }
@@ -241,8 +242,8 @@ const sortedTransactions = computed(() => {
     let bValue: any = b[sortField.value];
 
     if (sortField.value === 'date') {
-      aValue = new Date(aValue).getTime();
-      bValue = new Date(bValue).getTime();
+      aValue = parseLocalDate(aValue).getTime();
+      bValue = parseLocalDate(bValue).getTime();
     } else if (sortField.value === 'amount') {
       aValue = parseFloat(aValue) || 0;
       bValue = parseFloat(bValue) || 0;
@@ -303,7 +304,7 @@ const monthlyAverage = computed(() => {
   // Get unique months
   const months = new Set<string>();
   filteredTransactions.value.forEach(t => {
-    const date = new Date(t.date);
+    const date = parseLocalDate(t.date);
     months.add(`${date.getFullYear()}-${date.getMonth()}`);
   });
 
@@ -371,7 +372,7 @@ const formatCurrency = (amount: number) => {
 };
 
 const formatDate = (dateStr: string) => {
-  const date = new Date(dateStr);
+  const date = parseLocalDate(dateStr);
   if (isNaN(date.getTime())) return dateStr;
   return date.toLocaleDateString('en-US', {
     year: 'numeric',
@@ -404,7 +405,7 @@ const toggleAddRow = () => {
 
 const resetNewTransaction = () => {
   newTransaction.value = {
-    date: new Date().toISOString().split('T')[0],
+    date: todayISO(),
     description: '',
     amount: '',
     transactionType: 'Debit',
@@ -489,7 +490,7 @@ const saveEdit = () => {
     description: editingTransaction.value.description,
     amount: -Math.abs(amount),
     transactionType: 'Debit',
-    category: editingTransaction.value.category,
+    category: editingTransaction.value.category || '', // '' clears the category
   };
 
   emit('updateTransaction', editingTransactionId.value, updates);

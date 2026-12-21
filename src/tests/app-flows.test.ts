@@ -1,0 +1,99 @@
+process.env.TZ = 'America/New_York';
+
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+
+const rent = { id: '1', date: '2024-03-01', description: 'Rent', amount: -5, transactionType: 'Debit', category: 'c1' };
+let routes: Record<string, unknown>;
+let calls: { key: string; body: any }[];
+let w: VueWrapper;
+
+const bodyOf = (key: string) => calls.find((c) => c.key === key)?.body;
+
+async function mountApp() {
+  vi.resetModules();
+  const { default: App } = await import('../components/App.vue');
+  w = mount(App);
+  await flushPromises();
+  await flushPromises();
+  return w;
+}
+
+beforeEach(() => {
+  calls = [];
+  routes = {
+    'GET /api/auth/me': { user: { id: 'u', email: 'a@b.c' } },
+    'GET /api/settings': { enableAICleaning: true, hasClaudeApiKey: false },
+    'GET /api/categories': [],
+    'GET /api/rules': [],
+    'GET /api/transactions': { transactions: [rent], pagination: { hasMore: false } },
+    'PATCH /api/transactions/1': { ...rent, category: undefined },
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+    const key = `${init.method ?? 'GET'} ${url.split('?')[0]}`;
+    calls.push({ key, body: init.body ? JSON.parse(init.body as string) : undefined });
+    const res = routes[key];
+    return new Response(JSON.stringify(res ?? { error: 'x' }), { status: res ? 200 : 401 });
+  }));
+});
+
+afterEach(() => {
+  w.unmount();
+  vi.unstubAllGlobals();
+});
+
+const list = () => w.findComponent({ name: 'TransactionList' });
+
+it('shows the calendar day stored for a transaction', async () => {
+  await mountApp();
+  expect(list().text()).toContain('Mar 1, 2024');
+  expect(list().text()).not.toContain('Feb 29');
+});
+
+it('sends an explicit empty category when clearing it', async () => {
+  await mountApp();
+  list().vm.$emit('updateCategory', '1', undefined);
+  await flushPromises();
+  expect(bodyOf('PATCH /api/transactions/1')).toEqual({ category: '' });
+});
+
+it('adds a manual transaction to the list', async () => {
+  const added = { ...rent, id: '2', description: 'Coffee' };
+  routes['POST /api/transactions'] = { imported: 1, skipped: 0, duplicates: [], transactions: [added] };
+  await mountApp();
+  list().vm.$emit('addTransaction', added);
+  await flushPromises();
+  expect(w.text()).toContain('Transaction added successfully');
+  expect(list().text()).toContain('Coffee');
+});
+
+it('explains when a manual transaction is a duplicate', async () => {
+  routes['POST /api/transactions'] = { imported: 0, skipped: 1, duplicates: [], transactions: [] };
+  await mountApp();
+  list().vm.$emit('addTransaction', rent);
+  await flushPromises();
+  expect(w.text()).toContain('identical transaction already exists');
+});
+
+it('saves AI-cleaned descriptions on import', async () => {
+  routes['POST /api/clean-descriptions'] = { success: true, cleanedDescriptions: ['Starbucks'] };
+  routes['POST /api/transactions'] = { imported: 1, skipped: 0, duplicates: [], transactions: [{ ...rent, id: '3' }] };
+  await mountApp();
+  await (w.vm as any).$.setupState.handleUpload([{ ...rent, id: 'x', description: 'POS STARBUCKS #1' }]);
+  expect(bodyOf('POST /api/transactions')[0]).toMatchObject({
+    description: 'Starbucks',
+    originalDescription: 'POS STARBUCKS #1',
+  });
+});
+
+it('keeps the login window open to confirm the email was sent', async () => {
+  delete routes['GET /api/auth/me'];
+  routes['POST /api/auth/login'] = { success: true, message: 'Check your email for a login link.' };
+  await mountApp();
+  await w.findAll('button').find((b) => b.text() === 'Sign in')!.trigger('click');
+  const modal = () => w.findComponent({ name: 'LoginModal' });
+  await modal().find('input').setValue('a@b.c');
+  await modal().find('form').trigger('submit');
+  await flushPromises();
+  expect(modal().text()).toContain('Check your email for a login link.');
+});

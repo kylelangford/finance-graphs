@@ -62,6 +62,20 @@ describe('AI endpoints', () => {
     expect(m.anthropic).toHaveBeenCalledWith({ apiKey: 'sk-ant-saved' });
   });
 
+  it('uses a current model with thinking off', async () => {
+    await call(clean, JSON.stringify({ descriptions: ['x'] }));
+    expect(m.createMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'claude-haiku-5-5', max_tokens: 16000, thinking: { type: 'disabled' } })
+    );
+  });
+
+  it('reports a refusal as an error', async () => {
+    m.createMessage.mockResolvedValue({ stop_reason: 'refusal', content: [] });
+    const res = await call(clean, JSON.stringify({ descriptions: ['x'] }));
+    expect(res.status).toBe(500);
+    expect((await res.json()).error).toContain('declined');
+  });
+
   it('prefers a key supplied for testing', async () => {
     await call(clean, JSON.stringify({ descriptions: ['x'], userApiKey: 'sk-ant-typed' }));
     expect(m.anthropic).toHaveBeenCalledWith({ apiKey: 'sk-ant-typed' });

@@ -21,7 +21,6 @@ export function useAuth() {
 
     try {
       user.value = await authAPI.me();
-      isInitialized.value = true;
       return user.value;
     } catch (err) {
       console.error('Auth check failed:', err);
@@ -29,6 +28,7 @@ export function useAuth() {
       error.value = 'Failed to check authentication';
       return null;
     } finally {
+      isInitialized.value = true;
       isLoading.value = false;
     }
   };

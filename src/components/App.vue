@@ -26,7 +26,7 @@ const { addNotification } = useNotifications();
 const { categories, initializeDefaultCategories, addCategory } = useCategories();
 const { rules, initializeDefaultRules, addKeywordToCategory } = useCategorizationRules();
 const { canUseAIFeatures, getPrompt } = useSettings();
-const { user, isAuthenticated, isLoading: isAuthLoading, isInitialized: isAuthInitialized, checkAuth, logout } = useAuth();
+const { user, isAuthenticated, isInitialized: isAuthInitialized, checkAuth, logout } = useAuth();
 
 // Transactions from database
 const transactions = ref<Transaction[]>([]);
@@ -125,7 +125,7 @@ const handleUpload = async (uploadedTransactions: Transaction[]) => {
 
     try {
       const cleaningResult = await cleanTransactionDescriptions(
-        uniqueTransactions,
+        preFilteredTransactions,
         {
           customPrompt: getPrompt(),
         }
@@ -215,7 +215,7 @@ const updateTransactionCategory = async (transactionId: string, categoryId: stri
     const transaction = transactions.value.find(t => t.id === transactionId);
 
     const updatedTransaction = await transactionsAPI.update(transactionId, {
-      category: categoryId || undefined,
+      category: categoryId || '', // undefined would be dropped from the JSON body
     });
 
     // Update local state
@@ -237,9 +237,14 @@ const updateTransactionCategory = async (transactionId: string, categoryId: stri
 
 const addManualTransaction = async (transaction: Transaction) => {
   try {
-    const [savedTransaction] = await transactionsAPI.create(transaction);
+    const result = await transactionsAPI.create(transaction);
+    if (result.imported === 0) {
+      addNotification('Not added: an identical transaction already exists', 'warning', 5000);
+      return;
+    }
+
     // Add the new transaction to the list
-    transactions.value = [savedTransaction, ...transactions.value];
+    transactions.value = [...result.transactions, ...transactions.value];
 
     addNotification(
       'Transaction added successfully',
@@ -508,10 +513,10 @@ onMounted(async () => {
     <ToastNotification />
 
     <!-- Landing Page (shown when not authenticated) -->
-    <LandingPage v-if="isAuthInitialized && !isAuthenticated && !isAuthLoading" />
+    <LandingPage v-if="isAuthInitialized && !isAuthenticated" />
 
     <!-- Loading State -->
-    <div v-if="!isAuthInitialized || isAuthLoading" class="min-h-screen flex items-center justify-center">
+    <div v-if="!isAuthInitialized" class="min-h-screen flex items-center justify-center">
       <div class="text-center">
         <svg class="animate-spin h-12 w-12 text-indigo-600 mx-auto mb-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
           <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>

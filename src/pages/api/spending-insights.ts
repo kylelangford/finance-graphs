@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import Anthropic from '@anthropic-ai/sdk';
 import { requireAuth } from '../../utils/auth';
 import { resolveClaudeApiKey } from '../../utils/claudeKey';
+import { claudeRequestDefaults, getResponseText } from '../../utils/claudeConfig';
 
 export const prerender = false;
 
@@ -117,22 +118,15 @@ Please provide:
 
 Keep the response concise and actionable. Use markdown formatting.`;
 
-    const model = import.meta.env.PUBLIC_CLAUDE_MODEL || 'claude-3-haiku-20240307';
-    const maxTokens = parseInt(import.meta.env.PUBLIC_CLAUDE_MAX_TOKENS || '2048', 10);
-
     const message = await withRetry(() =>
       anthropic.messages.create({
-        model,
-        max_tokens: maxTokens,
+        ...claudeRequestDefaults(),
         messages: [{ role: 'user', content: prompt }],
         system: 'You are a helpful financial advisor assistant. Analyze spending data and provide clear, actionable insights. Be concise and friendly. Focus on patterns and practical advice.',
       })
     );
 
-    const insights = message.content
-      .filter(block => block.type === 'text')
-      .map(block => (block as { type: 'text'; text: string }).text)
-      .join('\n');
+    const insights = getResponseText(message);
 
     return new Response(
       JSON.stringify({
