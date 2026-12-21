@@ -6,10 +6,7 @@ import * as schema from './schema';
 // Configure for serverless
 neonConfig.fetchConnectionCache = true;
 
-// Environment detection (handle both Astro and Node.js environments)
-const isDev = typeof import.meta.env !== 'undefined'
-  ? import.meta.env.DEV
-  : process.env.NODE_ENV !== 'production';
+const isDev = process.env.NODE_ENV === 'development';
 
 // Query logger for development debugging
 class QueryLogger implements Logger {
@@ -107,10 +104,7 @@ export async function withRetry<T>(
   throw lastError;
 }
 
-// Get database URL (handle both Astro and Node.js environments)
-const databaseUrl = typeof import.meta.env !== 'undefined'
-  ? import.meta.env.DATABASE_URL
-  : process.env.DATABASE_URL;
+const databaseUrl = process.env.DATABASE_URL;
 
 // Create connection pool with error handling
 const pool = new Pool({
@@ -123,7 +117,7 @@ const pool = new Pool({
 
 // Log pool errors in development
 if (isDev) {
-  pool.on('error', (err) => {
+  pool.on('error', (err: Error) => {
     console.error('[DB Pool Error]', err.message);
   });
 

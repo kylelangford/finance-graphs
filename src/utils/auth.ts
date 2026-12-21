@@ -5,7 +5,7 @@
 import { randomBytes } from 'crypto';
 import { db } from '../db/client';
 import { sessions, authTokens, users, categories, categorizationRules, userSettings } from '../db/schema';
-import { eq, and, gt } from 'drizzle-orm';
+import { eq, and, gt, lt } from 'drizzle-orm';
 import type { AstroCookies } from 'astro';
 
 // Default categories for new users
@@ -307,8 +307,8 @@ export async function cleanupExpiredTokens(): Promise<void> {
   const now = new Date();
 
   // Delete expired sessions
-  await db.delete(sessions).where(gt(now, sessions.expiresAt));
+  await db.delete(sessions).where(lt(sessions.expiresAt, now));
 
   // Delete expired auth tokens
-  await db.delete(authTokens).where(gt(now, authTokens.expiresAt));
+  await db.delete(authTokens).where(lt(authTokens.expiresAt, now));
 }

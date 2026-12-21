@@ -15,5 +15,5 @@ export async function resolveClaudeApiKey(userId: string, requestKey?: unknown):
     where: eq(userSettings.userId, userId),
   });
 
-  return decryptIfNeeded(settings?.claudeApiKey ?? null) || import.meta.env.CLAUDE_API_KEY || null;
+  return decryptIfNeeded(settings?.claudeApiKey ?? null) || process.env.CLAUDE_API_KEY || null;
 }

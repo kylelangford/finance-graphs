@@ -134,3 +134,28 @@ it('sends category names to AI insights', async () => {
     { date: '2024-03-01', description: 'Rent', amount: -5, transactionType: 'Debit', category: 'Housing' },
   ]);
 });
+
+it('shows the landing page when logged out', async () => {
+  delete routes['GET /api/auth/me'];
+  await mountApp();
+  expect(w.findComponent({ name: 'LandingPage' }).exists()).toBe(true);
+  expect(calls.map((c) => c.key)).not.toContain('GET /api/transactions');
+});
+
+it('imports a first file and opens the list', async () => {
+  routes['GET /api/settings'] = { enableAICleaning: false, hasClaudeApiKey: false };
+  routes['GET /api/transactions'] = { transactions: [], pagination: { hasMore: false } };
+  routes['POST /api/transactions'] = { imported: 1, skipped: 0, duplicates: [], transactions: [rent] };
+  await mountApp();
+  expect(list().exists()).toBe(false);
+
+  const input = w.find('input[type="file"]');
+  Object.defineProperty(input.element, 'files', { value: [new File(['Date,Description,Amount\n03/01/2024,Rent,-5'], 'a.csv')] });
+  await input.trigger('change');
+  await vi.waitFor(() => expect(w.text()).toContain('Map Your Columns'));
+  await w.findAll('button').find((b) => b.text() === 'Import Transactions')!.trigger('click');
+  await vi.waitFor(() => expect(list().exists()).toBe(true));
+
+  expect(bodyOf('POST /api/transactions')).toMatchObject([{ date: '2024-03-01', description: 'Rent', amount: -5 }]);
+  expect(w.text()).toContain('Imported 1 transaction');
+});
