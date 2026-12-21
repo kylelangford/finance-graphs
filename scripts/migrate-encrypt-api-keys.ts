@@ -10,6 +10,7 @@
 import 'dotenv/config';
 import { drizzle } from 'drizzle-orm/neon-serverless';
 import { Pool } from '@neondatabase/serverless';
+import { eq } from 'drizzle-orm';
 import * as schema from '../src/db/schema';
 import { isEncrypted, encrypt } from '../src/utils/encryption';
 
@@ -54,7 +55,7 @@ async function migrateApiKeys() {
       // Update in database
       await db.update(schema.userSettings)
         .set({ claudeApiKey: encryptedKey })
-        .where(schema.userSettings.userId.eq(settings.userId));
+        .where(eq(schema.userSettings.userId, settings.userId));
 
       encryptedCount++;
       console.log(`✓ User ${settings.userId}: API key encrypted successfully`);

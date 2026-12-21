@@ -1,6 +1,6 @@
 # Finance Graphs
 
-A banking statement visualization tool built with Astro, Tailwind CSS v4, and Vue 3.
+A banking statement visualization tool built with Astro, Tailwind CSS v3, and Vue 3.
 
 ## Features (Planned)
 
@@ -13,7 +13,7 @@ A banking statement visualization tool built with Astro, Tailwind CSS v4, and Vu
 
 - **Astro** - Static site generator
 - **Vue 3** - UI components
-- **Tailwind CSS v4** - Styling
+- **Tailwind CSS v3** - Styling
 
 ## Getting Started
 

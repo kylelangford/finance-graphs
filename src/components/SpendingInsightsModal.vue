@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { useSettings } from '../composables/useSettings';
+import type { Category } from '../types/transaction';
+import { formatMarkdown } from '../utils/formatMarkdown';
 
 const props = defineProps<{
   isOpen: boolean;
@@ -12,13 +13,12 @@ const props = defineProps<{
     transactionType: 'Debit' | 'Credit';
     category?: string;
   }>;
+  categories: Category[];
 }>();
 
 const emit = defineEmits<{
   close: [];
 }>();
-
-const { getApiKey } = useSettings();
 
 const isLoading = ref(false);
 const error = ref<string | null>(null);
@@ -40,13 +40,20 @@ const fetchInsights = async () => {
   error.value = null;
   insights.value = null;
 
+  const categoryNames = new Map(props.categories.map(c => [c.id, c.name]));
+
   try {
     const response = await fetch('/api/spending-insights', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        transactions: props.transactions,
-        userApiKey: getApiKey() || undefined,
+        transactions: props.transactions.map(t => ({
+          date: t.date,
+          description: t.description,
+          amount: t.amount,
+          transactionType: t.transactionType,
+          category: categoryNames.get(t.category ?? '') ?? 'Uncategorized',
+        })),
       }),
     });
 
@@ -193,31 +200,3 @@ const handleClose = () => {
     </div>
   </div>
 </template>
-
-<script lang="ts">
-// Simple markdown formatter
-function formatMarkdown(text: string): string {
-  return text
-    // Headers
-    .replace(/^### (.+)$/gm, '<h3 class="text-lg font-semibold text-gray-900 mt-4 mb-2">$1</h3>')
-    .replace(/^## (.+)$/gm, '<h2 class="text-xl font-semibold text-gray-900 mt-4 mb-2">$1</h2>')
-    .replace(/\*\*(.+?)\*\*/g, '<strong class="font-semibold">$1</strong>')
-    // Bullet points
-    .replace(/^- (.+)$/gm, '<li class="ml-4 text-gray-700">$1</li>')
-    .replace(/(<li.*<\/li>\n?)+/g, '<ul class="list-disc space-y-1 my-2">$&</ul>')
-    // Numbered lists
-    .replace(/^\d+\. (.+)$/gm, '<li class="ml-4 text-gray-700">$1</li>')
-    // Paragraphs
-    .replace(/\n\n/g, '</p><p class="text-gray-700 my-2">')
-    .replace(/^(.+)$/gm, (match) => {
-      if (match.startsWith('<')) return match;
-      return `<p class="text-gray-700 my-2">${match}</p>`;
-    });
-}
-
-export default {
-  methods: {
-    formatMarkdown,
-  },
-};
-</script>

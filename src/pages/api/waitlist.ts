@@ -26,7 +26,7 @@ export const POST: APIRoute = async ({ request }) => {
       );
     }
 
-    const apiKey = import.meta.env.SENDER_API_KEY;
+    const apiKey = process.env.SENDER_API_KEY;
 
     if (!apiKey) {
       console.error('SENDER_API_KEY not configured');
@@ -46,7 +46,7 @@ export const POST: APIRoute = async ({ request }) => {
       },
       body: JSON.stringify({
         email,
-        groups: import.meta.env.SENDER_GROUP_ID ? [import.meta.env.SENDER_GROUP_ID] : [],
+        groups: process.env.SENDER_GROUP_ID ? [process.env.SENDER_GROUP_ID] : [],
       }),
     });
 

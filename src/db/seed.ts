@@ -2,7 +2,9 @@ import 'dotenv/config';
 import { drizzle } from 'drizzle-orm/neon-serverless';
 import { Pool } from '@neondatabase/serverless';
 import * as schema from './schema';
-import { DEFAULT_USER_ID } from '../utils/auth';
+
+// Fixed ID, so running the seed again reuses the same user
+const DEFAULT_USER_ID = '00000000-0000-0000-0000-000000000001';
 
 // Default categories with vibrant colors
 const defaultCategories = [

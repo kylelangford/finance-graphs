@@ -2,27 +2,14 @@ import type { APIRoute } from 'astro';
 import { db } from '../../../db/client';
 import { transactions } from '../../../db/schema';
 import { requireAuth } from '../../../utils/auth';
+import { splitDuplicates } from '../../../utils/duplicates';
 import { eq, and, desc, lt, or, inArray, gte, lte } from 'drizzle-orm';
 
 // Force dynamic rendering - no caching
 export const prerender = false;
 
 const DEFAULT_PAGE_SIZE = 50;
-
-// Generate a fingerprint for duplicate detection
-function getTransactionFingerprint(t: {
-  date: string;
-  originalDescription?: string | null;
-  description: string;
-  amount: number | string;
-}): string {
-  // Use originalDescription if available (raw from CSV), otherwise use description
-  const desc = (t.originalDescription || t.description || '').toLowerCase().trim();
-  const amount = typeof t.amount === 'string' ? parseFloat(t.amount) : t.amount;
-  // Round to 2 decimal places to handle floating point issues
-  const normalizedAmount = Math.round(amount * 100) / 100;
-  return `${t.date}|${desc}|${normalizedAmount}`;
-}
+const MAX_PAGE_SIZE = 1000;
 
 // GET /api/transactions - List transactions with cursor-based pagination
 // Query params:
@@ -41,7 +28,7 @@ export const GET: APIRoute = async ({ request, cookies }) => {
 
     const limit = Math.min(
       parseInt(url.searchParams.get('limit') || String(DEFAULT_PAGE_SIZE), 10),
-      100 // Max 100 per request
+      MAX_PAGE_SIZE
     );
     const cursor = url.searchParams.get('cursor'); // ISO date string
     const cursorId = url.searchParams.get('cursorId'); // For tie-breaking same dates
@@ -76,9 +63,7 @@ export const GET: APIRoute = async ({ request, cookies }) => {
       where: whereCondition,
       orderBy: [desc(transactions.date), desc(transactions.id)],
       limit: limit + 1,
-      with: {
-        category: true,
-      },
+      columns: { rawData: false }, // Not used by the client, and large
     });
 
     // Check if there are more results
@@ -99,7 +84,6 @@ export const GET: APIRoute = async ({ request, cookies }) => {
       transactionType: t.transactionType as 'Debit' | 'Credit',
       category: t.categoryId || undefined,
       originalDescription: t.originalDescription || undefined,
-      raw: t.rawData as Record<string, any> || undefined,
     }));
 
     return new Response(JSON.stringify({
@@ -154,6 +138,14 @@ export const POST: APIRoute = async ({ request, cookies }) => {
       });
     }
 
+    // Duplicate detection compares dates as text, so they must all be in the stored format
+    if (!transactionsToCreate.every(t => /^\d{4}-\d{2}-\d{2}$/.test(t?.date))) {
+      return new Response(JSON.stringify({ error: 'Dates must be in YYYY-MM-DD format' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
     // Get date range from incoming transactions for efficient querying
     const dates = transactionsToCreate.map(t => t.date);
     const minDate = dates.reduce((a, b) => a < b ? a : b);
@@ -175,35 +167,7 @@ export const POST: APIRoute = async ({ request, cookies }) => {
       },
     });
 
-    // Build set of existing fingerprints for O(1) lookup
-    const existingFingerprints = new Set(
-      existingTransactions.map(t => getTransactionFingerprint({
-        date: t.date,
-        originalDescription: t.originalDescription,
-        description: t.description,
-        amount: t.amount,
-      }))
-    );
-
-    // Separate new transactions from duplicates
-    const newTransactions: typeof transactionsToCreate = [];
-    const duplicates: Array<{ date: string; description: string; amount: number }> = [];
-    const seenInBatch = new Set<string>(); // Also dedupe within the batch itself
-
-    for (const t of transactionsToCreate) {
-      const fingerprint = getTransactionFingerprint(t);
-
-      if (existingFingerprints.has(fingerprint) || seenInBatch.has(fingerprint)) {
-        duplicates.push({
-          date: t.date,
-          description: t.originalDescription || t.description,
-          amount: typeof t.amount === 'string' ? parseFloat(t.amount) : t.amount,
-        });
-      } else {
-        newTransactions.push(t);
-        seenInBatch.add(fingerprint);
-      }
-    }
+    const { fresh: newTransactions, duplicates } = splitDuplicates<any>(transactionsToCreate, existingTransactions);
 
     // Insert only non-duplicate transactions
     let insertedTransactions: any[] = [];
@@ -238,7 +202,12 @@ export const POST: APIRoute = async ({ request, cookies }) => {
     return new Response(JSON.stringify({
       imported: newTransactions.length,
       skipped: duplicates.length,
-      duplicates: duplicates.slice(0, 10), // Limit to first 10 for response size
+      // Limit to first 10 for response size
+      duplicates: duplicates.slice(0, 10).map(t => ({
+        date: t.date,
+        description: t.originalDescription || t.description,
+        amount: Number(t.amount),
+      })),
       transactions: formattedTransactions,
     }), {
       status: 201,
@@ -254,8 +223,8 @@ export const POST: APIRoute = async ({ request, cookies }) => {
 };
 
 // DELETE /api/transactions - Delete transactions
-// If body contains { ids: string[] }, delete only those IDs
-// If no body, delete all transactions for current user
+// Body must be either { ids: string[] } (non-empty) or { all: true }.
+// Anything else is rejected, so a malformed request can never delete everything.
 export const DELETE: APIRoute = async ({ request, cookies }) => {
   try {
     const userId = await requireAuth(cookies);
@@ -266,15 +235,18 @@ export const DELETE: APIRoute = async ({ request, cookies }) => {
       });
     }
 
-    // Check if body contains specific IDs to delete
-    let idsToDelete: string[] | null = null;
-    try {
-      const body = await request.json();
-      if (body && Array.isArray(body.ids) && body.ids.length > 0) {
-        idsToDelete = body.ids;
-      }
-    } catch {
-      // No body or invalid JSON - delete all
+    const body = await request.json().catch(() => null);
+    const deleteAll = body?.all === true && body.ids === undefined;
+    const idsToDelete: string[] | null =
+      Array.isArray(body?.ids) && body.ids.length > 0 && body.ids.every((id: unknown) => typeof id === 'string')
+        ? body.ids
+        : null;
+
+    if (!deleteAll && !idsToDelete) {
+      return new Response(JSON.stringify({ error: 'Provide a non-empty ids array or { all: true }' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
 
     let deletedCount = 0;

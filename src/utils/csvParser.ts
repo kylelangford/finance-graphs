@@ -1,5 +1,6 @@
 import Papa from 'papaparse';
 import type { Transaction } from '../types/transaction';
+import { normalizeDates } from './dates';
 
 /**
  * Parse a numeric value from a string, handling currency symbols, commas, and whitespace
@@ -94,9 +95,16 @@ export function parseCsvWithMapping(file: File, mapping: ColumnMapping): Promise
       skipEmptyLines: true,
       complete: (results) => {
         try {
-          const transactions: Transaction[] = (results.data as Record<string, any>[]).map((row, index) => {
+          const rows = results.data as Record<string, any>[];
+          const rawDates = rows.map(row => (row[mapping.date] || '').toString());
+          const dates = normalizeDates(rawDates);
+
+          const transactions: Transaction[] = rows.map((row, index) => {
             // Get values using mapping
-            const date = (row[mapping.date] || '').toString().trim();
+            const date = dates[index];
+            if (!date) {
+              throw new Error(`Row ${index + 1} has a date that couldn't be read: "${rawDates[index]}"`);
+            }
             const description = (row[mapping.description] || '').toString().trim();
 
             let amount: number;

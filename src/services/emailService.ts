@@ -4,9 +4,9 @@
 
 import { Resend } from 'resend';
 
-const resend = new Resend(import.meta.env.RESEND_API_KEY);
+const resend = new Resend(process.env.RESEND_API_KEY);
 
-const FROM_EMAIL = import.meta.env.EMAIL_FROM || 'noreply@example.com';
+const FROM_EMAIL = process.env.EMAIL_FROM || 'noreply@example.com';
 const APP_URL = import.meta.env.PUBLIC_APP_URL || 'http://localhost:4321';
 const APP_NAME = 'Spend Tracker';
 

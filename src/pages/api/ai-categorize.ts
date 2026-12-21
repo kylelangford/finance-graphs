@@ -1,5 +1,8 @@
 import type { APIRoute } from 'astro';
 import Anthropic from '@anthropic-ai/sdk';
+import { requireAuth } from '../../utils/auth';
+import { resolveClaudeApiKey } from '../../utils/claudeKey';
+import { claudeRequestDefaults, getResponseText } from '../../utils/claudeConfig';
 
 // Mark this endpoint as server-rendered (not static)
 export const prerender = false;
@@ -10,8 +13,16 @@ const AVAILABLE_COLORS = [
   'emerald', 'orange', 'teal', 'cyan', 'lime', 'amber', 'rose'
 ];
 
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request, cookies }) => {
   try {
+    const userId = await requireAuth(cookies);
+    if (!userId) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Unauthorized' }),
+        { status: 401, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
     const { transactions, existingCategories, userApiKey } = await request.json();
 
     // Validate input
@@ -22,13 +33,12 @@ export const POST: APIRoute = async ({ request }) => {
       );
     }
 
-    // Get API key: user-provided key takes priority, then fall back to server env
-    const apiKey = userApiKey || import.meta.env.CLAUDE_API_KEY;
+    const apiKey = await resolveClaudeApiKey(userId, userApiKey);
 
     if (!apiKey) {
       return new Response(
-        JSON.stringify({ success: false, error: 'No API key provided' }),
-        { status: 401, headers: { 'Content-Type': 'application/json' } }
+        JSON.stringify({ success: false, error: 'No Claude API key is configured. Add one in Settings.' }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
       );
     }
 
@@ -79,14 +89,9 @@ Rules:
 - transactionIds are the numbers from the transaction list (1-based)
 - Be concise with category names (2-4 words max)`;
 
-    // Get model config from env
-    const model = import.meta.env.PUBLIC_CLAUDE_MODEL || 'claude-3-haiku-20240307';
-    const maxTokens = parseInt(import.meta.env.PUBLIC_CLAUDE_MAX_TOKENS || '4096', 10);
-
     // Call Claude API
     const message = await anthropic.messages.create({
-      model,
-      max_tokens: maxTokens,
+      ...claudeRequestDefaults(),
       messages: [
         {
           role: 'user',
@@ -97,10 +102,7 @@ Rules:
     });
 
     // Extract text response
-    const responseText = message.content
-      .filter(block => block.type === 'text')
-      .map(block => (block as { type: 'text'; text: string }).text)
-      .join('\n');
+    const responseText = getResponseText(message);
 
     // Parse JSON response
     let aiResponse;

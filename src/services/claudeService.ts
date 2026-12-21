@@ -20,8 +20,8 @@ export function validateApiKey(apiKey: string): boolean {
  */
 export async function cleanDescriptions(
   descriptions: string[],
-  apiKey: string,
-  customPrompt?: string
+  customPrompt?: string,
+  apiKey?: string // Only for testing an unsaved key; otherwise the server picks the key
 ): Promise<DescriptionCleaningResult> {
   try {
     // Validate user-provided API key (if not empty, it must be valid)
@@ -42,7 +42,6 @@ export async function cleanDescriptions(
     }
 
     // Call our API endpoint (server-side proxy)
-    // If apiKey is empty, server will use CLAUDE_API_KEY from .env
     const response = await fetch('/api/clean-descriptions', {
       method: 'POST',
       headers: {
@@ -50,7 +49,7 @@ export async function cleanDescriptions(
       },
       body: JSON.stringify({
         descriptions,
-        userApiKey: apiKey || undefined, // Send user's API key if provided
+        userApiKey: apiKey || undefined,
         customPrompt: customPrompt || undefined, // Send custom prompt if provided
       }),
     });

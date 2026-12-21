@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useSettings } from '../composables/useSettings';
+import { useNotifications } from '../composables/useNotifications';
 import { validateApiKey, cleanDescriptions } from '../services/claudeService';
+import type { SettingsUpdate } from '../types/transaction';
 
 const props = defineProps<{
   isOpen: boolean;
@@ -12,16 +14,41 @@ const emit = defineEmits<{
   deleteAllTransactions: [];
 }>();
 
-const { settings, setApiKey, clearApiKey, toggleAICleaning, getPrompt, setPrompt, resetPrompt, DEFAULT_PROMPT } = useSettings();
+const { settings, saveSettings, toggleAICleaning, getPrompt, DEFAULT_PROMPT } = useSettings();
+const { addNotification } = useNotifications();
 
-// Local state for API key input
-const apiKeyInput = ref(settings.value.claudeApiKey || '');
+// Local state for API key input. The saved key is never sent to the browser,
+// so this only ever holds a newly typed key.
+const apiKeyInput = ref('');
+const removeSavedKey = ref(false);
+const isSaving = ref(false);
 const showApiKey = ref(false);
 const testingApiKey = ref(false);
 const testResult = ref<{ success: boolean; message: string } | null>(null);
 
 // Local state for custom prompt
 const customPromptInput = ref(getPrompt());
+let loadedPrompt = customPromptInput.value;
+
+const syncPrompt = () => {
+  loadedPrompt = getPrompt();
+  customPromptInput.value = loadedPrompt;
+};
+
+// Start from the saved settings each time the modal opens
+watch(() => props.isOpen, (isOpen) => {
+  if (!isOpen) return;
+  apiKeyInput.value = '';
+  removeSavedKey.value = false;
+  showApiKey.value = false;
+  testResult.value = null;
+  syncPrompt();
+});
+
+// Settings can finish loading after the modal mounts; don't overwrite edits
+watch(() => settings.value.customPrompt, () => {
+  if (customPromptInput.value === loadedPrompt) syncPrompt();
+});
 
 const isValidApiKey = computed(() => {
   return validateApiKey(apiKeyInput.value);
@@ -31,19 +58,33 @@ const hasApiKey = computed(() => {
   return apiKeyInput.value.length > 0;
 });
 
+const hasSavedKey = computed(() => settings.value.hasClaudeApiKey && !removeSavedKey.value);
+
 const handleClose = () => {
   emit('close');
 };
 
-const handleSave = () => {
+const handleSave = async () => {
+  // Only send what the user changed, so saving can never wipe a stored value
+  const updates: SettingsUpdate = {};
   if (apiKeyInput.value) {
-    setApiKey(apiKeyInput.value);
-  } else {
-    clearApiKey();
+    updates.claudeApiKey = apiKeyInput.value;
+  } else if (removeSavedKey.value) {
+    updates.claudeApiKey = '';
+  }
+  if (customPromptInput.value !== loadedPrompt) {
+    updates.customPrompt = customPromptInput.value;
   }
 
-  // Save custom prompt
-  setPrompt(customPromptInput.value);
+  if (Object.keys(updates).length > 0) {
+    isSaving.value = true;
+    const saved = await saveSettings(updates);
+    isSaving.value = false;
+    if (!saved) {
+      addNotification('Failed to save settings', 'error', 5000);
+      return;
+    }
+  }
 
   emit('close');
 };
@@ -68,6 +109,7 @@ const handleTestApiKey = async () => {
     // Test with a simple description
     const result = await cleanDescriptions(
       ['VISA DDA PUR TEST TRANSACTION'],
+      undefined,
       apiKeyInput.value
     );
 
@@ -93,7 +135,12 @@ const handleTestApiKey = async () => {
 };
 
 const handleClearApiKey = () => {
-  apiKeyInput.value = '';
+  // Clear a typed key first; otherwise mark the saved key for removal on save
+  if (apiKeyInput.value) {
+    apiKeyInput.value = '';
+  } else {
+    removeSavedKey.value = true;
+  }
   testResult.value = null;
 };
 
@@ -176,7 +223,7 @@ const handleDeleteAllTransactions = () => {
                     <input
                       v-model="apiKeyInput"
                       :type="showApiKey ? 'text' : 'password'"
-                      placeholder="sk-ant-..."
+                      :placeholder="hasSavedKey ? 'Key saved. Enter a new one to replace it' : 'sk-ant-...'"
                       class="w-full px-3 py-2 border border-gray-300 rounded-full focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
                     />
                     <button
@@ -201,7 +248,7 @@ const handleDeleteAllTransactions = () => {
                     {{ testingApiKey ? 'Testing...' : 'Test Key' }}
                   </button>
                   <button
-                    v-if="hasApiKey"
+                    v-if="hasApiKey || hasSavedKey"
                     @click="handleClearApiKey"
                     class="px-4 py-2 bg-gray-200 text-gray-700 rounded-full hover:bg-gray-300 transition-colors font-medium"
                   >
@@ -209,6 +256,10 @@ const handleDeleteAllTransactions = () => {
                   </button>
                 </div>
               </label>
+
+              <p v-if="removeSavedKey && !hasApiKey" class="text-sm text-red-700">
+                Your saved key will be removed when you save.
+              </p>
 
               <!-- Test Result -->
               <div
@@ -297,7 +348,8 @@ const handleDeleteAllTransactions = () => {
           </button>
           <button
             @click="handleSave"
-            class="px-4 py-2 bg-indigo-600 text-white rounded-full hover:bg-indigo-700 transition-colors font-medium"
+            :disabled="isSaving"
+            class="disabled:opacity-50 px-4 py-2 bg-indigo-600 text-white rounded-full hover:bg-indigo-700 transition-colors font-medium"
           >
             Save Settings
           </button>

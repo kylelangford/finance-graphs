@@ -1,436 +1,126 @@
-import { describe, it, expect } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mount, type VueWrapper } from '@vue/test-utils';
 import TransactionList from './TransactionList.vue';
-import type { Transaction, Category } from '../types/transaction';
+import { useCategories } from '../composables/useCategories';
+import type { Category, Transaction } from '../types/transaction';
 
-describe('TransactionList Component', () => {
-  const mockCategories: Category[] = [
-    { id: 'cat-1', name: 'Food', color: 'green', isDefault: true, createdAt: '2024-01-01' },
-    { id: 'cat-2', name: 'Income', color: 'blue', isDefault: true, createdAt: '2024-01-01' },
-  ];
+const categories: Category[] = [
+  { id: 'food', name: 'Food', color: 'green', isDefault: true, createdAt: '2024-01-01' },
+  { id: 'home', name: 'Home', color: 'blue', isDefault: true, createdAt: '2024-01-01' },
+];
 
-  const mockTransactions: Transaction[] = [
-    {
-      id: '1',
-      date: '2024-01-15',
-      description: 'Coffee Shop',
-      amount: -5.50,
-      transactionType: 'Debit',
-      category: '',
-    },
-    {
-      id: '2',
-      date: '2024-01-16',
-      description: 'Salary',
-      amount: 2500.00,
-      transactionType: 'Credit',
-      category: '',
-    },
-    {
-      id: '3',
-      date: '2024-01-14',
-      description: 'Groceries',
-      amount: -45.00,
-      transactionType: 'Debit',
-      category: '',
-    },
-  ];
+const tx = (id: string, date: string, description: string, amount: number, category = ''): Transaction => ({
+  id, date, description, amount, category, transactionType: amount < 0 ? 'Debit' : 'Credit',
+});
 
-  describe('Rendering', () => {
-    it('should render transaction table', () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: mockTransactions, categories: mockCategories },
-      });
+const coffee = tx('1', '2024-01-15', 'Coffee Shop', -5.5, 'home');
+const salary = tx('2', '2024-01-16', 'Salary', 2500);
+const groceries = tx('3', '2024-01-14', 'Groceries', -45, 'food');
+const all = [coffee, salary, groceries];
 
-      expect(wrapper.find('table').exists()).toBe(true);
-      expect(wrapper.findAll('tbody tr')).toHaveLength(3);
-    });
+const render = (transactions: Transaction[]) => mount(TransactionList, { props: { transactions, categories } });
+const rows = (w: VueWrapper) => w.findAll('tbody tr');
+const header = (w: VueWrapper, name: string) => w.findAll('th').find((th) => th.text().startsWith(name))!;
+const order = (w: VueWrapper) => rows(w).map((r) => ['Coffee Shop', 'Groceries'].find((d) => r.text().includes(d)));
 
-    it('should display transaction details correctly', () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: mockTransactions, categories: mockCategories },
-      });
+beforeEach(() => {
+  useCategories().categories.value = categories;
+});
 
-      const rows = wrapper.findAll('tbody tr');
-      expect(rows.length).toBeGreaterThan(0);
+afterEach(() => {
+  vi.useRealTimers();
+});
 
-      const tableText = wrapper.find('table').text();
-      expect(tableText).toContain('Coffee Shop');
-      expect(tableText).toContain('Salary');
-      expect(tableText).toContain('Groceries');
-    });
-
-    it('should show "No transactions" message when empty', () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: [] },
-      });
-
-      expect(wrapper.text()).toContain('No transactions to display');
-      expect(wrapper.findAll('tbody tr')).toHaveLength(0);
-    });
-
-    it('should display correct transaction count in header', () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: mockTransactions, categories: mockCategories },
-      });
-
-      expect(wrapper.text()).toContain('3 transactions');
-    });
-
-    it('should display singular "transaction" for single item', () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: [mockTransactions[0]] },
-      });
-
-      expect(wrapper.text()).toContain('1 transaction');
-      expect(wrapper.text()).not.toContain('1 transactions');
-    });
+describe('what is listed', () => {
+  it('lists spending and leaves income out', () => {
+    const w = render(all);
+    expect(rows(w)).toHaveLength(2);
+    expect(w.text()).toContain('2 transactions');
+    expect(w.text()).not.toContain('Salary');
   });
 
-  describe('Summary Statistics', () => {
-    it('should calculate total debits correctly', () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: mockTransactions, categories: mockCategories },
-      });
-
-      const headerText = wrapper.text();
-      expect(headerText).toContain('Debits: $50.50'); // 5.50 + 45.00
-    });
-
-    it('should calculate total credits correctly', () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: mockTransactions, categories: mockCategories },
-      });
-
-      const headerText = wrapper.text();
-      expect(headerText).toContain('Credits: $2,500.00');
-    });
-
-    it('should calculate net amount correctly', () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: mockTransactions, categories: mockCategories },
-      });
-
-      const headerText = wrapper.text();
-      expect(headerText).toContain('Net: $2,449.50'); // 2500 - 5.50 - 45.00
-    });
-
-    it('should handle all debits correctly', () => {
-      const allDebits: Transaction[] = [
-        { id: '1', date: '2024-01-15', description: 'Test', amount: -10, transactionType: 'Debit' },
-        { id: '2', date: '2024-01-16', description: 'Test', amount: -20, transactionType: 'Debit' },
-      ];
-
-      const wrapper = mount(TransactionList, {
-        props: { transactions: allDebits },
-      });
-
-      expect(wrapper.text()).toContain('Debits: $30.00');
-      expect(wrapper.text()).toContain('Credits: $0.00');
-      expect(wrapper.text()).toContain('Net: -$30.00');
-    });
-
-    it('should handle all credits correctly', () => {
-      const allCredits: Transaction[] = [
-        { id: '1', date: '2024-01-15', description: 'Test', amount: 100, transactionType: 'Credit' },
-        { id: '2', date: '2024-01-16', description: 'Test', amount: 200, transactionType: 'Credit' },
-      ];
-
-      const wrapper = mount(TransactionList, {
-        props: { transactions: allCredits },
-      });
-
-      expect(wrapper.text()).toContain('Debits: $0.00');
-      expect(wrapper.text()).toContain('Credits: $300.00');
-      expect(wrapper.text()).toContain('Net: $300.00');
-    });
+  it('uses the singular for one transaction', () => {
+    expect(render([coffee]).text()).toContain('1 transaction');
+    expect(render([coffee]).text()).not.toContain('1 transactions');
   });
 
-  describe('Sorting', () => {
-    it('should initially sort by date descending', () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: mockTransactions, categories: mockCategories },
-      });
-
-      const rows = wrapper.findAll('tbody tr');
-      const firstRowDate = rows[0].text();
-
-      // Should show newest date first (2024-01-16)
-      expect(firstRowDate).toContain('Salary');
-    });
-
-    it('should toggle sort order when clicking same column', async () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: mockTransactions, categories: mockCategories },
-      });
-
-      const dateHeader = wrapper.find('th');
-
-      // Initially sorted by date desc, so first click toggles to asc
-      await dateHeader.trigger('click');
-      let rows = wrapper.findAll('tbody tr');
-      expect(rows[0].text()).toContain('Groceries'); // oldest (2024-01-14)
-
-      // Second click should reverse to desc
-      await dateHeader.trigger('click');
-      rows = wrapper.findAll('tbody tr');
-      expect(rows[0].text()).toContain('Salary'); // newest
-    });
-
-    it('should sort by description', async () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: mockTransactions, categories: mockCategories },
-      });
-
-      const descriptionHeader = wrapper.findAll('th')[1];
-      await descriptionHeader.trigger('click');
-
-      const rows = wrapper.findAll('tbody tr');
-      const descriptions = rows.map(row => {
-        const text = row.text();
-        if (text.includes('Coffee')) return 'Coffee';
-        if (text.includes('Groceries')) return 'Groceries';
-        if (text.includes('Salary')) return 'Salary';
-        return '';
-      });
-
-      // Should be sorted Z-A initially (desc)
-      expect(descriptions[0]).toBe('Salary');
-    });
-
-    it('should sort by amount', async () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: mockTransactions, categories: mockCategories },
-      });
-
-      const amountHeader = wrapper.findAll('th')[4]; // Index changed due to category column
-      await amountHeader.trigger('click');
-
-      const rows = wrapper.findAll('tbody tr');
-
-      // First row should have highest amount (desc)
-      expect(rows[0].text()).toContain('Salary');
-    });
-
-    it('should sort by transaction type', async () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: mockTransactions, categories: mockCategories },
-      });
-
-      const typeHeader = wrapper.findAll('th')[2];
-      await typeHeader.trigger('click');
-
-      const rows = wrapper.findAll('tbody tr');
-
-      // Check that sorting happened (we have both Debit and Credit)
-      expect(rows.length).toBe(3);
-    });
-
-    it('should show correct sort icons', () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: mockTransactions, categories: mockCategories },
-      });
-
-      const headerText = wrapper.findAll('th')[0].text();
-
-      // Active sort column should show ↓ or ↑
-      expect(headerText).toMatch(/[↓↑]/);
-    });
+  it('says so when there is nothing to list', () => {
+    const w = render([]);
+    expect(w.text()).toContain('No transactions to display');
+    expect(rows(w)).toHaveLength(0);
   });
 
-  describe('Formatting', () => {
-    it('should format currency correctly', () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: mockTransactions, categories: mockCategories },
-      });
-
-      const text = wrapper.text();
-      expect(text).toContain('$5.50');
-      expect(text).toContain('$2,500.00');
-    });
-
-    it('should format dates correctly', () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: mockTransactions, categories: mockCategories },
-      });
-
-      const text = wrapper.text();
-      expect(text).toContain('Jan');
-      expect(text).toContain('2024');
-    });
-
-    it('should handle invalid dates gracefully', () => {
-      const invalidDateTransaction: Transaction = {
-        id: '1',
-        date: 'invalid-date',
-        description: 'Test',
-        amount: 10,
-        transactionType: 'Credit',
-      };
-
-      const wrapper = mount(TransactionList, {
-        props: { transactions: [invalidDateTransaction] },
-      });
-
-      // Should display the original string if date is invalid
-      expect(wrapper.text()).toContain('invalid-date');
-    });
-
-    it('should display debit badge with red styling', () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: [mockTransactions[0]] }, // Coffee Shop - Debit
-      });
-
-      const badge = wrapper.find('.bg-red-100');
-      expect(badge.exists()).toBe(true);
-      expect(badge.text()).toBe('Debit');
-    });
-
-    it('should display credit badge with green styling', () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: [mockTransactions[1]] }, // Salary - Credit
-      });
-
-      const badge = wrapper.find('.bg-green-100');
-      expect(badge.exists()).toBe(true);
-      expect(badge.text()).toBe('Credit');
-    });
-
-    it('should color negative amounts red', () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: [mockTransactions[0]] }, // Negative amount
-      });
-
-      const amountCell = wrapper.find('.text-red-600');
-      expect(amountCell.exists()).toBe(true);
-    });
-
-    it('should color positive amounts green', () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: [mockTransactions[1]] }, // Positive amount
-      });
-
-      const amountCell = wrapper.find('.text-green-600');
-      expect(amountCell.exists()).toBe(true);
-    });
+  it('formats dates and amounts, and shows an unreadable date as it is', () => {
+    const w = render([tx('1', '2024-01-15', 'House', -1000000.5), tx('2', 'invalid-date', 'Odd', 0)]);
+    expect(w.text()).toContain('Jan 15, 2024');
+    expect(w.text()).toContain('$1,000,000.50');
+    expect(render([{ ...coffee, date: 'invalid-date' }]).text()).toContain('invalid-date');
   });
 
-  describe('Responsive Behavior', () => {
-    it('should have overflow-x-auto for mobile scrolling', () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: mockTransactions, categories: mockCategories },
-      });
+  it('shows 50 rows at a time while totalling all of them', async () => {
+    const w = render(Array.from({ length: 60 }, (_, i) => tx(`${i}`, '2024-01-15', `Item ${i}`, -1)));
+    expect(rows(w)).toHaveLength(50);
+    expect(w.text()).toContain('Total Spending: $60.00');
+    await w.findAll('button').find((b) => b.text().startsWith('Show More'))!.trigger('click');
+    expect(rows(w)).toHaveLength(60);
+  });
+});
 
-      const scrollContainer = wrapper.find('.overflow-x-auto');
-      expect(scrollContainer.exists()).toBe(true);
-    });
+describe('totals', () => {
+  it('adds up spending only and follows changes', async () => {
+    const w = render([coffee]);
+    expect(w.text()).toContain('Total Spending: $5.50');
+    await w.setProps({ transactions: all });
+    expect(w.text()).toContain('Total Spending: $50.50');
   });
 
-  describe('Computed Properties', () => {
-    it('should recalculate stats when transactions change', async () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: [mockTransactions[0]] },
-      });
-
-      expect(wrapper.text()).toContain('1 transaction');
-      expect(wrapper.text()).toContain('Debits: $5.50');
-
-      // Update props
-      await wrapper.setProps({ transactions: mockTransactions });
-
-      expect(wrapper.text()).toContain('3 transactions');
-      expect(wrapper.text()).toContain('Debits: $50.50');
-    });
-
-    it('should maintain sort when transactions update', async () => {
-      const wrapper = mount(TransactionList, {
-        props: { transactions: mockTransactions, categories: mockCategories },
-      });
-
-      // Click to sort by amount
-      const amountHeader = wrapper.findAll('th')[3];
-      await amountHeader.trigger('click');
-
-      // Add a new transaction
-      const newTransactions = [
-        ...mockTransactions,
-        {
-          id: '4',
-          date: '2024-01-17',
-          description: 'New Transaction',
-          amount: -100,
-          transactionType: 'Debit' as const,
-        },
-      ];
-
-      await wrapper.setProps({ transactions: newTransactions });
-
-      // Should still be sorted by amount
-      expect(wrapper.findAll('tbody tr')).toHaveLength(4);
-    });
+  it('follows the search box', async () => {
+    const w = render(all);
+    await w.find('input[type="text"]').setValue('coffee');
+    expect(order(w)).toEqual(['Coffee Shop']);
+    expect(w.text()).toContain('Total Spending: $5.50');
   });
 
-  describe('Edge Cases', () => {
-    it('should handle zero amount transactions', () => {
-      const zeroTransaction: Transaction = {
-        id: '1',
-        date: '2024-01-15',
-        description: 'Zero Amount',
-        amount: 0,
-        transactionType: 'Credit',
-      };
+  it('includes both ends of a date range', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2024, 0, 20) });
+    const w = render([
+      tx('1', '2023-12-31', 'Before', -1), tx('2', '2024-01-01', 'First', -10),
+      tx('3', '2024-01-31', 'Last', -100), tx('4', '2024-02-01', 'After', -1000),
+    ]);
+    await w.findAll('button').find((b) => b.text() === 'This Month')!.trigger('click');
+    expect(w.text()).toContain('Total Spending: $110.00');
+  });
+});
 
-      const wrapper = mount(TransactionList, {
-        props: { transactions: [zeroTransaction] },
-      });
+describe('sorting', () => {
+  it('starts with the newest and reverses on click', async () => {
+    const w = render(all);
+    expect(header(w, 'Date').text()).toContain('↓');
+    expect(order(w)).toEqual(['Coffee Shop', 'Groceries']);
+    await header(w, 'Date').trigger('click');
+    expect(header(w, 'Date').text()).toContain('↑');
+    expect(order(w)).toEqual(['Groceries', 'Coffee Shop']);
+  });
 
-      expect(wrapper.text()).toContain('$0.00');
-    });
+  it.each([
+    ['Description', ['Groceries', 'Coffee Shop']],
+    ['Category', ['Coffee Shop', 'Groceries']],
+    ['Amount', ['Coffee Shop', 'Groceries']],
+  ])('sorts by %s', async (column, expected) => {
+    const w = render(all);
+    await header(w, 'Date').trigger('click'); // Start from the opposite order where it matters
+    await header(w, column).trigger('click');
+    expect(order(w)).toEqual(expected);
+    await header(w, column).trigger('click');
+    expect(order(w)).toEqual([...expected].reverse());
+  });
+});
 
-    it('should handle very large amounts', () => {
-      const largeTransaction: Transaction = {
-        id: '1',
-        date: '2024-01-15',
-        description: 'Large Amount',
-        amount: 1000000.50,
-        transactionType: 'Credit',
-      };
-
-      const wrapper = mount(TransactionList, {
-        props: { transactions: [largeTransaction] },
-      });
-
-      expect(wrapper.text()).toContain('$1,000,000.50');
-    });
-
-    it('should handle very long descriptions', () => {
-      const longDescTransaction: Transaction = {
-        id: '1',
-        date: '2024-01-15',
-        description: 'A'.repeat(200),
-        amount: 10,
-        transactionType: 'Credit',
-      };
-
-      const wrapper = mount(TransactionList, {
-        props: { transactions: [longDescTransaction] },
-      });
-
-      expect(wrapper.find('tbody').exists()).toBe(true);
-    });
-
-    it('should handle multiple transactions with same date', () => {
-      const sameDate: Transaction[] = [
-        { id: '1', date: '2024-01-15', description: 'First', amount: -10, transactionType: 'Debit' },
-        { id: '2', date: '2024-01-15', description: 'Second', amount: -20, transactionType: 'Debit' },
-        { id: '3', date: '2024-01-15', description: 'Third', amount: -30, transactionType: 'Debit' },
-      ];
-
-      const wrapper = mount(TransactionList, {
-        props: { transactions: sameDate },
-      });
-
-      expect(wrapper.findAll('tbody tr')).toHaveLength(3);
-    });
+describe('actions', () => {
+  it('asks to delete only the selected rows', async () => {
+    const w = render(all);
+    await rows(w)[1].find('input[type="checkbox"]').setValue(true);
+    await w.findAll('button').find((b) => /delete/i.test(b.text()))!.trigger('click');
+    expect(w.emitted('bulkDelete')).toEqual([[['3']]]);
   });
 });

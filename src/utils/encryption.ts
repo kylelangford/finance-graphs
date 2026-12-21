@@ -16,7 +16,7 @@ const AUTH_TAG_LENGTH = 16;
  * Uses scrypt to derive a proper key from the env variable
  */
 function getEncryptionKey(): Buffer {
-  const envKey = process.env.ENCRYPTION_KEY || import.meta.env.ENCRYPTION_KEY;
+  const envKey = process.env.ENCRYPTION_KEY;
 
   if (!envKey) {
     throw new Error('ENCRYPTION_KEY environment variable is not set');

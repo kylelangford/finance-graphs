@@ -145,10 +145,6 @@ const processWithMapping = async () => {
   if (result.success && result.data) {
     showMapping.value = false;
     emit('upload', result.data);
-    addNotification(
-      `Successfully imported ${result.data.length} transaction${result.data.length !== 1 ? 's' : ''}`,
-      'success'
-    );
     resetState();
   } else {
     addNotification(result.error || 'Error parsing CSV file', 'error');
