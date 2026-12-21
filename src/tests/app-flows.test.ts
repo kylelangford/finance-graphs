@@ -97,3 +97,40 @@ it('keeps the login window open to confirm the email was sent', async () => {
   await flushPromises();
   expect(modal().text()).toContain('Check your email for a login link.');
 });
+
+it('totals every page of transactions while showing 50 rows', async () => {
+  const page = (from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => ({ ...rent, id: `t${from + i}`, description: `Item ${from + i}` }));
+  const responses = [
+    { transactions: page(0, 40), pagination: { hasMore: true, nextCursor: '2024-03-01', nextCursorId: 't39' } },
+    { transactions: page(40, 20), pagination: { hasMore: false } },
+  ];
+  Object.defineProperty(routes, 'GET /api/transactions', { get: () => responses.shift() });
+  await mountApp();
+  expect(list().text()).toContain('60 transactions');
+  expect(list().text()).toContain('Total Spending: $300.00');
+  expect(list().text()).toContain('Show More (10 remaining)');
+
+  (list().vm as any).$.setupState.toggleSelectAll();
+  expect((list().vm as any).$.setupState.selectedTransactionIds.size).toBe(50);
+});
+
+it('sends known copies first so the server keeps the cleaned repeat', async () => {
+  routes['POST /api/clean-descriptions'] = { success: true, cleanedDescriptions: ['Rent Co'] };
+  routes['POST /api/transactions'] = { imported: 1, skipped: 1, duplicates: [], transactions: [{ ...rent, id: '4' }] };
+  await mountApp();
+  await (w.vm as any).$.setupState.handleUpload([{ ...rent, id: 'x' }, { ...rent, id: 'y' }]);
+  expect(bodyOf('POST /api/clean-descriptions').descriptions).toEqual(['Rent']);
+  expect(bodyOf('POST /api/transactions').map((t: any) => t.description)).toEqual(['Rent', 'Rent Co']);
+});
+
+it('sends category names to AI insights', async () => {
+  routes['GET /api/categories'] = [{ id: 'c1', name: 'Housing', color: 'blue', isDefault: true, createdAt: '' }];
+  routes['POST /api/spending-insights'] = { success: true, insights: 'ok' };
+  await mountApp();
+  (w.vm as any).$.setupState.showSpendingInsights = true;
+  await flushPromises();
+  expect(bodyOf('POST /api/spending-insights').transactions).toEqual([
+    { date: '2024-03-01', description: 'Rent', amount: -5, transactionType: 'Debit', category: 'Housing' },
+  ]);
+});

@@ -18,7 +18,8 @@ import { useSettings } from '../composables/useSettings';
 import { useAuth } from '../composables/useAuth';
 import { categorizeBatch } from '../utils/categorizer';
 import { cleanTransactionDescriptions } from '../utils/descriptionCleaner';
-import { transactionsAPI, type PaginationInfo } from '../utils/apiClient';
+import { transactionsAPI } from '../utils/apiClient';
+import { splitDuplicates } from '../utils/duplicates';
 // AI categorization disabled for now
 // import { getAICategorySuggestions, type CategorySuggestion } from '../services/aiCategorization';
 
@@ -31,11 +32,6 @@ const { user, isAuthenticated, isInitialized: isAuthInitialized, checkAuth, logo
 // Transactions from database
 const transactions = ref<Transaction[]>([]);
 const isLoadingTransactions = ref(false);
-
-// Pagination state
-const pagination = ref<PaginationInfo | null>(null);
-const isLoadingMore = ref(false);
-const hasMore = computed(() => pagination.value?.hasMore ?? false);
 
 // Show upload screen if no transactions
 const showUpload = computed(() => transactions.value.length === 0 && !isLoadingTransactions.value);
@@ -54,13 +50,11 @@ const isCleaningDescriptions = ref(false);
 // const categorySuggestions = ref<CategorySuggestion[]>([]);
 // const pendingTransactions = ref<Transaction[]>([]);
 
-// Load transactions from database (paginated)
+// Load all transactions so totals and insights cover everything
 async function loadTransactions() {
   isLoadingTransactions.value = true;
   try {
-    const result = await transactionsAPI.getPaginated({ limit: 50 });
-    transactions.value = result.transactions;
-    pagination.value = result.pagination;
+    transactions.value = await transactionsAPI.getAll();
   } catch (error) {
     console.error('Failed to load transactions:', error);
     addNotification('Failed to load transactions', 'error', 5000);
@@ -69,55 +63,16 @@ async function loadTransactions() {
   }
 }
 
-// Load more transactions (pagination)
-async function loadMoreTransactions() {
-  if (!pagination.value?.hasMore || isLoadingMore.value) return;
-
-  isLoadingMore.value = true;
-  try {
-    const result = await transactionsAPI.getPaginated({
-      limit: 50,
-      cursor: pagination.value.nextCursor,
-      cursorId: pagination.value.nextCursorId,
-    });
-
-    // Append new transactions to existing list
-    transactions.value = [...transactions.value, ...result.transactions];
-    pagination.value = result.pagination;
-
-    addNotification(
-      `Loaded ${result.transactions.length} more transactions`,
-      'info',
-      2000
-    );
-  } catch (error) {
-    console.error('Failed to load more transactions:', error);
-    addNotification('Failed to load more transactions', 'error', 5000);
-  } finally {
-    isLoadingMore.value = false;
-  }
-}
-
-// Helper: Create a unique key for deduplication
-const getTransactionKey = (t: Transaction) => {
-  const desc = t.originalDescription || t.description;
-  const date = t.date.split('T')[0]; // Normalize date to YYYY-MM-DD
-  const amount = Math.abs(t.amount).toFixed(2);
-  return `${date}|${amount}|${desc.toLowerCase().trim()}`;
-};
-
 const handleUpload = async (uploadedTransactions: Transaction[]) => {
-  // Quick client-side pre-filter against already-loaded transactions
-  // Server will do the authoritative duplicate check
-  const existingKeys = new Set(transactions.value.map(getTransactionKey));
-  const preFilteredTransactions = uploadedTransactions.filter(t => !existingKeys.has(getTransactionKey(t)));
+  // The server decides what is a duplicate. This only avoids AI-cleaning rows it will skip.
+  const { fresh, duplicates } = splitDuplicates(uploadedTransactions, transactions.value);
 
-  if (preFilteredTransactions.length === 0) {
+  if (fresh.length === 0) {
     addNotification('All transactions appear to be duplicates', 'warning', 3000);
     return;
   }
 
-  let processedTransactions = preFilteredTransactions;
+  let processedTransactions = fresh;
 
   // Step 1: Clean descriptions with AI (if enabled)
   if (canUseAIFeatures.value) {
@@ -125,7 +80,7 @@ const handleUpload = async (uploadedTransactions: Transaction[]) => {
 
     try {
       const cleaningResult = await cleanTransactionDescriptions(
-        preFilteredTransactions,
+        fresh,
         {
           customPrompt: getPrompt(),
         }
@@ -157,7 +112,8 @@ const handleUpload = async (uploadedTransactions: Transaction[]) => {
   }
 
   // Step 2: Use rule-based categorization (AI categorization disabled for now)
-  await saveTransactionsWithRules(processedTransactions);
+  // Send duplicates too, and first: the server matches by count, skipping the earliest copies
+  await saveTransactionsWithRules([...duplicates, ...processedTransactions]);
 };
 
 // Helper: Save transactions using rule-based categorization
@@ -189,6 +145,12 @@ const saveTransactionsWithRules = async (processedTransactions: Transaction[]) =
 
     // Append new transactions to existing ones (new ones first)
     transactions.value = [...result.transactions, ...transactions.value];
+
+    addNotification(
+      `Imported ${result.imported} transaction${result.imported !== 1 ? 's' : ''}`,
+      'success',
+      3000
+    );
 
     const categorizedCount = result.transactions.filter(t => t.category).length;
     if (categorizedCount > 0) {
@@ -475,7 +437,6 @@ const handleLogout = async () => {
   await logout();
   // Clear local data
   transactions.value = [];
-  pagination.value = null;
   addNotification('Logged out successfully', 'info', 3000);
 };
 
@@ -620,8 +581,6 @@ onMounted(async () => {
         <TransactionList
           :transactions="transactions"
           :categories="categories"
-          :has-more="hasMore"
-          :is-loading-more="isLoadingMore"
           @update-category="updateTransactionCategory"
           @add-transaction="addManualTransaction"
           @delete-transaction="deleteTransaction"
@@ -629,7 +588,6 @@ onMounted(async () => {
           @bulk-delete="bulkDeleteTransactions"
           @bulk-clean-descriptions="bulkCleanDescriptions"
           @bulk-auto-categorize="bulkAutoCategorize"
-          @load-more="loadMoreTransactions"
         />
       </div>
 
@@ -669,6 +627,7 @@ onMounted(async () => {
       <SpendingInsightsModal
         :is-open="showSpendingInsights"
         :transactions="transactions"
+        :categories="categories"
         @close="showSpendingInsights = false"
       />
 

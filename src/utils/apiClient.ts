@@ -83,27 +83,22 @@ export const transactionsAPI = {
   },
 
   /**
-   * Get all transactions (for backward compatibility and small datasets)
-   * Note: For large datasets, use getPaginated instead
+   * Get every transaction. Totals and insights are calculated in the browser,
+   * so they are only right when the full list is loaded.
    */
   async getAll(): Promise<Transaction[]> {
-    // Fetch with a high limit to get all in one request
-    const result = await this.getPaginated({ limit: 100 });
-    let allTransactions = result.transactions;
-
-    // If there are more, keep fetching (fallback for large datasets)
-    let pagination = result.pagination;
-    while (pagination.hasMore && pagination.nextCursor) {
-      const nextResult = await this.getPaginated({
-        limit: 100,
-        cursor: pagination.nextCursor,
-        cursorId: pagination.nextCursorId,
+    const all: Transaction[] = [];
+    let page: PaginationInfo | null = null;
+    do {
+      const result: PaginatedResponse<Transaction> = await this.getPaginated({
+        limit: 1000,
+        cursor: page?.nextCursor,
+        cursorId: page?.nextCursorId,
       });
-      allTransactions = [...allTransactions, ...nextResult.transactions];
-      pagination = nextResult.pagination;
-    }
-
-    return allTransactions;
+      all.push(...result.transactions);
+      page = result.pagination;
+    } while (page.hasMore);
+    return all;
   },
 
   async create(transactions: Transaction | Transaction[]): Promise<ImportResult> {

@@ -2,22 +2,7 @@ import 'dotenv/config';
 import { db } from '../src/db/client';
 import { transactions } from '../src/db/schema';
 import { inArray } from 'drizzle-orm';
-
-interface TransactionRecord {
-  id: string;
-  userId: string;
-  date: string;
-  description: string;
-  originalDescription: string | null;
-  amount: string;
-  createdAt: Date;
-}
-
-function getFingerprint(t: TransactionRecord): string {
-  const desc = (t.originalDescription || t.description || '').toLowerCase().trim();
-  const amount = Math.round(parseFloat(t.amount) * 100) / 100;
-  return `${t.userId}|${t.date}|${desc}|${amount}`;
-}
+import { findRepeatImports } from '../src/utils/duplicates';
 
 async function cleanupDuplicates(dryRun = true) {
   console.log(`=== Duplicate Cleanup ${dryRun ? '(DRY RUN)' : '(LIVE)'} ===\n`);
@@ -38,36 +23,9 @@ async function cleanupDuplicates(dryRun = true) {
 
   console.log('Total transactions:', allTx.length);
 
-  // Group by fingerprint
-  const fingerprints = new Map<string, TransactionRecord[]>();
+  const duplicateGroups = findRepeatImports(allTx);
+  const idsToDelete = duplicateGroups.flatMap(g => g.extras.map(t => t.id));
 
-  allTx.forEach(t => {
-    const fp = getFingerprint(t);
-    const existing = fingerprints.get(fp) || [];
-    existing.push(t);
-    fingerprints.set(fp, existing);
-  });
-
-  // Find duplicates and collect IDs to delete
-  const idsToDelete: string[] = [];
-  const duplicateGroups: Array<{ fingerprint: string; keep: TransactionRecord; delete: TransactionRecord[] }> = [];
-
-  fingerprints.forEach((txs, fp) => {
-    if (txs.length > 1) {
-      // Sort by createdAt ascending - keep the first (oldest) one
-      const sorted = txs.sort((a, b) =>
-        new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-      );
-
-      const keep = sorted[0];
-      const toDelete = sorted.slice(1);
-
-      duplicateGroups.push({ fingerprint: fp, keep, delete: toDelete });
-      idsToDelete.push(...toDelete.map(t => t.id));
-    }
-  });
-
-  console.log('Unique fingerprints:', fingerprints.size);
   console.log('Duplicate groups:', duplicateGroups.length);
   console.log('Transactions to delete:', idsToDelete.length);
   console.log('Transactions to keep:', allTx.length - idsToDelete.length);
@@ -77,12 +35,17 @@ async function cleanupDuplicates(dryRun = true) {
     return;
   }
 
+  console.log('\nWARNING: a real repeat purchase added by a later import also appears here.');
+  console.log('Review the list before using --live, ideally before importing any new files.');
+
   // Show sample of what will be deleted
   console.log('\n--- Sample of duplicates to remove ---\n');
-  duplicateGroups.slice(0, 5).forEach(({ keep, delete: toDelete }) => {
-    console.log(`${keep.date} | $${keep.amount} | ${keep.description.slice(0, 40)}`);
-    console.log(`  KEEP: ${keep.id.slice(0, 8)}... (created ${keep.createdAt})`);
-    toDelete.forEach(t => {
+  duplicateGroups.slice(0, 5).forEach(({ keep, extras }) => {
+    console.log(`${keep[0].date} | $${keep[0].amount} | ${keep[0].description.slice(0, 40)}`);
+    keep.forEach(t => {
+      console.log(`  KEEP: ${t.id.slice(0, 8)}... (created ${t.createdAt})`);
+    });
+    extras.forEach(t => {
       console.log(`  DELETE: ${t.id.slice(0, 8)}... (created ${t.createdAt})`);
     });
     console.log();

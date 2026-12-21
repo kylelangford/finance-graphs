@@ -9,8 +9,6 @@ import { parseLocalDate, todayISO } from '../utils/dates';
 const props = defineProps<{
   transactions: Transaction[];
   categories: Category[];
-  hasMore?: boolean;
-  isLoadingMore?: boolean;
 }>();
 
 // Vibrant hex colors for charts and visual elements
@@ -40,7 +38,6 @@ const emit = defineEmits<{
   bulkDelete: [transactionIds: string[]];
   bulkCleanDescriptions: [transactionIds: string[]];
   bulkAutoCategorize: [transactionIds: string[]];
-  loadMore: [];
 }>();
 
 type SortField = 'date' | 'description' | 'amount' | 'transactionType' | 'category';
@@ -262,6 +259,14 @@ const sortedTransactions = computed(() => {
 
   return sorted;
 });
+
+// Rows shown in the flat list. Totals always use every filtered transaction.
+const PAGE_SIZE = 50;
+const visibleCount = ref(PAGE_SIZE);
+const visibleTransactions = computed(() =>
+  showGrouped.value ? sortedTransactions.value : sortedTransactions.value.slice(0, visibleCount.value)
+);
+const hiddenCount = computed(() => sortedTransactions.value.length - visibleTransactions.value.length);
 
 const groupedTransactions = computed(() => {
   if (!showGrouped.value) return [];
@@ -566,17 +571,18 @@ const closeAllDropdowns = () => {
   categoryDropdownOpen.value = false;
 };
 
-// Selection functions
+// Selection functions. "Select all" covers visible rows only, so bulk actions never
+// touch rows the user hasn't seen.
 const allTransactionsSelected = computed(() => {
-  if (filteredTransactions.value.length === 0) return false;
-  return filteredTransactions.value.every(t => selectedTransactionIds.value.has(t.id));
+  if (visibleTransactions.value.length === 0) return false;
+  return visibleTransactions.value.every(t => selectedTransactionIds.value.has(t.id));
 });
 
 const toggleSelectAll = () => {
   if (allTransactionsSelected.value) {
     selectedTransactionIds.value.clear();
   } else {
-    filteredTransactions.value.forEach(t => selectedTransactionIds.value.add(t.id));
+    visibleTransactions.value.forEach(t => selectedTransactionIds.value.add(t.id));
   }
   selectedTransactionIds.value = new Set(selectedTransactionIds.value);
 };
@@ -1157,7 +1163,7 @@ const handleBulkAutoCategorize = () => {
 
             <!-- Transaction Rows -->
             <tr
-              v-for="transaction in sortedTransactions"
+              v-for="transaction in visibleTransactions"
               :key="transaction.id"
               :class="editingTransactionId === transaction.id ? 'bg-blue-50 border-2 border-blue-300' : 'hover:bg-gray-50 transition-colors'"
             >
@@ -1310,25 +1316,13 @@ const handleBulkAutoCategorize = () => {
         </div>
       </div>
 
-      <!-- Load More Button -->
-      <div v-if="hasMore && filteredTransactions.length > 0" class="px-6 py-4 border-t border-gray-200 bg-gray-50">
+      <!-- Show More Button -->
+      <div v-if="hiddenCount > 0" class="px-6 py-4 border-t border-gray-200 bg-gray-50">
         <button
-          @click="emit('loadMore')"
-          :disabled="isLoadingMore"
-          class="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white rounded-full transition-colors font-medium flex items-center justify-center gap-2"
+          @click="visibleCount += PAGE_SIZE"
+          class="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-full transition-colors font-medium"
         >
-          <svg
-            v-if="isLoadingMore"
-            class="animate-spin h-5 w-5"
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-          >
-            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-          </svg>
-          <span v-if="isLoadingMore">Loading more...</span>
-          <span v-else>Load More Transactions</span>
+          Show More ({{ hiddenCount }} remaining)
         </button>
       </div>
     </div>

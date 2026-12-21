@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
+import type { Category } from '../types/transaction';
 import { formatMarkdown } from '../utils/formatMarkdown';
 
 const props = defineProps<{
@@ -12,6 +13,7 @@ const props = defineProps<{
     transactionType: 'Debit' | 'Credit';
     category?: string;
   }>;
+  categories: Category[];
 }>();
 
 const emit = defineEmits<{
@@ -38,12 +40,20 @@ const fetchInsights = async () => {
   error.value = null;
   insights.value = null;
 
+  const categoryNames = new Map(props.categories.map(c => [c.id, c.name]));
+
   try {
     const response = await fetch('/api/spending-insights', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        transactions: props.transactions,
+        transactions: props.transactions.map(t => ({
+          date: t.date,
+          description: t.description,
+          amount: t.amount,
+          transactionType: t.transactionType,
+          category: categoryNames.get(t.category ?? '') ?? 'Uncategorized',
+        })),
       }),
     });
 
