@@ -1,11 +1,6 @@
 import { computed, ref } from 'vue';
 import { settingsAPI } from '../utils/apiClient';
-
-export interface AppSettings {
-  enableAICleaning: boolean;
-  claudeApiKey: string;
-  customPrompt?: string;
-}
+import type { AppSettings, SettingsUpdate } from '../types/transaction';
 
 const DEFAULT_PROMPT = `Clean these bank transaction descriptions to just the merchant or service name. Be as brief as possible.
 
@@ -23,7 +18,7 @@ Examples:
 
 const DEFAULT_SETTINGS: AppSettings = {
   enableAICleaning: false,
-  claudeApiKey: '',
+  hasClaudeApiKey: false,
   customPrompt: DEFAULT_PROMPT,
 };
 
@@ -48,42 +43,16 @@ export function useSettings() {
   };
 
   /**
-   * Save settings to API
+   * Save settings to API. Returns false if the save failed.
    */
-  const saveSettings = async (updates: Partial<AppSettings>): Promise<void> => {
+  const saveSettings = async (updates: SettingsUpdate): Promise<boolean> => {
     try {
       settings.value = await settingsAPI.update(updates);
+      return true;
     } catch (error) {
       console.error('Failed to save settings:', error);
+      return false;
     }
-  };
-
-  /**
-   * Get the Claude API key (from user settings or environment variable)
-   */
-  const getApiKey = (): string | null => {
-    // Return user-provided key in settings
-    // If empty, the API endpoint will use the server-side CLAUDE_API_KEY
-    if (settings.value.claudeApiKey) {
-      return settings.value.claudeApiKey;
-    }
-
-    // Return empty string to signal server should use its own key
-    return '';
-  };
-
-  /**
-   * Set the Claude API key in user settings
-   */
-  const setApiKey = async (key: string): Promise<void> => {
-    await saveSettings({ claudeApiKey: key });
-  };
-
-  /**
-   * Clear the Claude API key from user settings
-   */
-  const clearApiKey = async (): Promise<void> => {
-    await saveSettings({ claudeApiKey: '' });
   };
 
   /**
@@ -126,7 +95,7 @@ export function useSettings() {
    * Reset all settings to defaults
    */
   const resetSettings = async (): Promise<void> => {
-    await saveSettings(DEFAULT_SETTINGS);
+    await saveSettings({ enableAICleaning: false, claudeApiKey: '', customPrompt: DEFAULT_PROMPT });
   };
 
   /**
@@ -158,9 +127,7 @@ export function useSettings() {
   return {
     settings,
     loadSettings,
-    getApiKey,
-    setApiKey,
-    clearApiKey,
+    saveSettings,
     getPrompt,
     setPrompt,
     resetPrompt,

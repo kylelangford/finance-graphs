@@ -3,7 +3,7 @@ import { db } from '../../db/client';
 import { userSettings } from '../../db/schema';
 import { requireAuth } from '../../utils/auth';
 import { eq } from 'drizzle-orm';
-import { decryptIfNeeded, encryptIfNeeded } from '../../utils/encryption';
+import { encryptIfNeeded } from '../../utils/encryption';
 
 // GET /api/settings - Get user settings
 export const GET: APIRoute = async ({ cookies }) => {
@@ -29,12 +29,10 @@ export const GET: APIRoute = async ({ cookies }) => {
       settings = newSettings;
     }
 
-    // Decrypt API key before sending to client
-    const decryptedApiKey = settings.claudeApiKey ? decryptIfNeeded(settings.claudeApiKey) : '';
-
+    // Never send the key itself to the client, only whether one is saved
     const formatted = {
       enableAICleaning: settings.enableAiCleaning,
-      claudeApiKey: decryptedApiKey,
+      hasClaudeApiKey: !!settings.claudeApiKey,
       customPrompt: settings.customPrompt || undefined,
     };
 
@@ -97,12 +95,9 @@ export const PATCH: APIRoute = async ({ request, cookies }) => {
       }).returning();
     }
 
-    // Decrypt API key before sending to client
-    const decryptedApiKey = updatedSettings.claudeApiKey ? decryptIfNeeded(updatedSettings.claudeApiKey) : '';
-
     const formatted = {
       enableAICleaning: updatedSettings.enableAiCleaning,
-      claudeApiKey: decryptedApiKey,
+      hasClaudeApiKey: !!updatedSettings.claudeApiKey,
       customPrompt: updatedSettings.customPrompt || undefined,
     };
 

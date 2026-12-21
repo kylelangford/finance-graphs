@@ -1,4 +1,4 @@
-import type { Transaction, Category, CategorizationRule, AppSettings } from '../types/transaction';
+import type { Transaction, Category, CategorizationRule, AppSettings, SettingsUpdate } from '../types/transaction';
 
 /**
  * API Client for making HTTP requests to the backend
@@ -136,6 +136,7 @@ export const transactionsAPI = {
   async deleteAll(): Promise<void> {
     await fetchJSON<{ success: boolean }>('/api/transactions', {
       method: 'DELETE',
+      body: JSON.stringify({ all: true }),
     });
   },
 };
@@ -200,7 +201,7 @@ export const settingsAPI = {
     return fetchJSON<AppSettings>('/api/settings');
   },
 
-  async update(settings: Partial<AppSettings>): Promise<AppSettings> {
+  async update(settings: SettingsUpdate): Promise<AppSettings> {
     return fetchJSON<AppSettings>('/api/settings', {
       method: 'PATCH',
       body: JSON.stringify(settings),

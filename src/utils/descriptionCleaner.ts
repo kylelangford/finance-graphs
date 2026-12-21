@@ -2,7 +2,6 @@ import type { Transaction } from '../types/transaction';
 import { cleanDescriptions } from '../services/claudeService';
 
 export interface CleaningOptions {
-  apiKey: string;
   customPrompt?: string;
   onProgress?: (current: number, total: number) => void;
 }
@@ -41,7 +40,7 @@ export async function cleanTransactionDescriptions(
     }
 
     // Call Claude API to clean all descriptions in one batch
-    const result = await cleanDescriptions(descriptions, options.apiKey, options.customPrompt);
+    const result = await cleanDescriptions(descriptions, options.customPrompt);
 
     if (!result.success) {
       return {

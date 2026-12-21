@@ -5,6 +5,7 @@ import { inArray } from 'drizzle-orm';
 
 interface TransactionRecord {
   id: string;
+  userId: string;
   date: string;
   description: string;
   originalDescription: string | null;
@@ -15,7 +16,7 @@ interface TransactionRecord {
 function getFingerprint(t: TransactionRecord): string {
   const desc = (t.originalDescription || t.description || '').toLowerCase().trim();
   const amount = Math.round(parseFloat(t.amount) * 100) / 100;
-  return `${t.date}|${desc}|${amount}`;
+  return `${t.userId}|${t.date}|${desc}|${amount}`;
 }
 
 async function cleanupDuplicates(dryRun = true) {
@@ -25,6 +26,7 @@ async function cleanupDuplicates(dryRun = true) {
   const allTx = await db.query.transactions.findMany({
     columns: {
       id: true,
+      userId: true,
       date: true,
       description: true,
       originalDescription: true,
@@ -77,9 +79,8 @@ async function cleanupDuplicates(dryRun = true) {
 
   // Show sample of what will be deleted
   console.log('\n--- Sample of duplicates to remove ---\n');
-  duplicateGroups.slice(0, 5).forEach(({ fingerprint, keep, delete: toDelete }) => {
-    const [date, desc, amount] = fingerprint.split('|');
-    console.log(`${date} | $${amount} | ${desc.slice(0, 40)}`);
+  duplicateGroups.slice(0, 5).forEach(({ keep, delete: toDelete }) => {
+    console.log(`${keep.date} | $${keep.amount} | ${keep.description.slice(0, 40)}`);
     console.log(`  KEEP: ${keep.id.slice(0, 8)}... (created ${keep.createdAt})`);
     toDelete.forEach(t => {
       console.log(`  DELETE: ${t.id.slice(0, 8)}... (created ${t.createdAt})`);

@@ -254,8 +254,8 @@ export const POST: APIRoute = async ({ request, cookies }) => {
 };
 
 // DELETE /api/transactions - Delete transactions
-// If body contains { ids: string[] }, delete only those IDs
-// If no body, delete all transactions for current user
+// Body must be either { ids: string[] } (non-empty) or { all: true }.
+// Anything else is rejected, so a malformed request can never delete everything.
 export const DELETE: APIRoute = async ({ request, cookies }) => {
   try {
     const userId = await requireAuth(cookies);
@@ -266,15 +266,18 @@ export const DELETE: APIRoute = async ({ request, cookies }) => {
       });
     }
 
-    // Check if body contains specific IDs to delete
-    let idsToDelete: string[] | null = null;
-    try {
-      const body = await request.json();
-      if (body && Array.isArray(body.ids) && body.ids.length > 0) {
-        idsToDelete = body.ids;
-      }
-    } catch {
-      // No body or invalid JSON - delete all
+    const body = await request.json().catch(() => null);
+    const deleteAll = body?.all === true && body.ids === undefined;
+    const idsToDelete: string[] | null =
+      Array.isArray(body?.ids) && body.ids.length > 0 && body.ids.every((id: unknown) => typeof id === 'string')
+        ? body.ids
+        : null;
+
+    if (!deleteAll && !idsToDelete) {
+      return new Response(JSON.stringify({ error: 'Provide a non-empty ids array or { all: true }' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
 
     let deletedCount = 0;

@@ -1,5 +1,7 @@
 import type { APIRoute } from 'astro';
 import Anthropic from '@anthropic-ai/sdk';
+import { requireAuth } from '../../utils/auth';
+import { resolveClaudeApiKey } from '../../utils/claudeKey';
 
 export const prerender = false;
 
@@ -42,8 +44,16 @@ interface Transaction {
   category?: string;
 }
 
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request, cookies }) => {
   try {
+    const userId = await requireAuth(cookies);
+    if (!userId) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Unauthorized' }),
+        { status: 401, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
     const { transactions, userApiKey } = await request.json();
 
     if (!transactions || !Array.isArray(transactions) || transactions.length === 0) {
@@ -53,12 +63,12 @@ export const POST: APIRoute = async ({ request }) => {
       );
     }
 
-    const apiKey = userApiKey || import.meta.env.CLAUDE_API_KEY;
+    const apiKey = await resolveClaudeApiKey(userId, userApiKey);
 
     if (!apiKey) {
       return new Response(
-        JSON.stringify({ success: false, error: 'No API key provided' }),
-        { status: 401, headers: { 'Content-Type': 'application/json' } }
+        JSON.stringify({ success: false, error: 'No Claude API key is configured. Add one in Settings.' }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
       );
     }
 

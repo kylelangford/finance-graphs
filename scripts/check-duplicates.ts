@@ -2,10 +2,10 @@ import 'dotenv/config';
 import { db } from '../src/db/client';
 import { transactions } from '../src/db/schema';
 
-function getFingerprint(t: { date: string; originalDescription: string | null; description: string; amount: string }): string {
+function getFingerprint(t: { userId: string; date: string; originalDescription: string | null; description: string; amount: string }): string {
   const desc = (t.originalDescription || t.description || '').toLowerCase().trim();
   const amount = Math.round(parseFloat(t.amount) * 100) / 100;
-  return `${t.date}|${desc}|${amount}`;
+  return `${t.userId}|${t.date}|${desc}|${amount}`;
 }
 
 async function checkDuplicates() {
@@ -14,6 +14,7 @@ async function checkDuplicates() {
   const allTx = await db.query.transactions.findMany({
     columns: {
       id: true,
+      userId: true,
       date: true,
       description: true,
       originalDescription: true,

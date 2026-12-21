@@ -44,3 +44,15 @@ export interface CategoryStats {
   totalAmount: number;
   percentage: number;
 }
+
+export interface AppSettings {
+  enableAICleaning: boolean;
+  hasClaudeApiKey: boolean; // The key itself never leaves the server
+  customPrompt?: string;
+}
+
+export interface SettingsUpdate {
+  enableAICleaning?: boolean;
+  claudeApiKey?: string; // Write-only; empty string removes the saved key
+  customPrompt?: string;
+}

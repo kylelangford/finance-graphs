@@ -19,8 +19,7 @@ export interface AICategorySuggestionsResult {
  */
 export async function getAICategorySuggestions(
   transactions: Transaction[],
-  existingCategories: Category[],
-  apiKey: string
+  existingCategories: Category[]
 ): Promise<AICategorySuggestionsResult> {
   try {
     if (!transactions || transactions.length === 0) {
@@ -39,7 +38,6 @@ export async function getAICategorySuggestions(
       body: JSON.stringify({
         transactions,
         existingCategories,
-        userApiKey: apiKey || undefined,
       }),
     });
 

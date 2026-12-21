@@ -1,0 +1,90 @@
+// @vitest-environment node
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const m = vi.hoisted(() => ({
+  requireAuth: vi.fn(),
+  findSettings: vi.fn(),
+  where: vi.fn(),
+  anthropic: vi.fn(),
+  createMessage: vi.fn(),
+}));
+
+vi.mock('../utils/auth', () => ({ requireAuth: m.requireAuth }));
+vi.mock('../utils/encryption', () => ({
+  decryptIfNeeded: (v: string | null) => (v ? v.replace('enc:', '') : ''),
+  encryptIfNeeded: (v: string) => `enc:${v}`,
+}));
+vi.mock('../db/client', () => ({
+  db: {
+    query: { userSettings: { findFirst: m.findSettings } },
+    delete: () => ({ where: (w: unknown) => { m.where(w); return { returning: async () => [{ id: 'a' }] }; } }),
+  },
+}));
+vi.mock('@anthropic-ai/sdk', () => {
+  class Anthropic {
+    static APIError = class extends Error {};
+    messages = { create: m.createMessage };
+    constructor(opts: unknown) { m.anthropic(opts); }
+  }
+  return { default: Anthropic };
+});
+
+import { POST as categorize } from '../pages/api/ai-categorize';
+import { POST as clean } from '../pages/api/clean-descriptions';
+import { POST as insights } from '../pages/api/spending-insights';
+import { GET as getSettings } from '../pages/api/settings';
+import { DELETE as deleteTransactions } from '../pages/api/transactions/index';
+
+const call = (handler: any, body?: string, method = 'POST') =>
+  handler({ cookies: {}, request: new Request('http://localhost/', { method, body }) }) as Promise<Response>;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  m.requireAuth.mockResolvedValue('user-1');
+  m.findSettings.mockResolvedValue({ enableAiCleaning: true, claudeApiKey: 'enc:sk-ant-saved', customPrompt: null });
+  m.createMessage.mockResolvedValue({ content: [{ type: 'text', text: '1. Starbucks' }] });
+});
+
+describe('AI endpoints', () => {
+  it.each([['ai-categorize', categorize], ['clean-descriptions', clean], ['spending-insights', insights]])(
+    '%s rejects unauthenticated requests without calling Claude',
+    async (_name, handler) => {
+      m.requireAuth.mockResolvedValue(null);
+      const res = await call(handler, JSON.stringify({ descriptions: ['x'], transactions: [{}], userApiKey: 'sk-ant-x' }));
+      expect(res.status).toBe(401);
+      expect(m.anthropic).not.toHaveBeenCalled();
+    }
+  );
+
+  it("uses the user's saved key", async () => {
+    const res = await call(clean, JSON.stringify({ descriptions: ['POS STARBUCKS'] }));
+    expect(res.status).toBe(200);
+    expect(m.anthropic).toHaveBeenCalledWith({ apiKey: 'sk-ant-saved' });
+  });
+
+  it('prefers a key supplied for testing', async () => {
+    await call(clean, JSON.stringify({ descriptions: ['x'], userApiKey: 'sk-ant-typed' }));
+    expect(m.anthropic).toHaveBeenCalledWith({ apiKey: 'sk-ant-typed' });
+  });
+});
+
+it('GET /api/settings never returns the key', async () => {
+  const text = await (await call(getSettings, undefined, 'GET')).text();
+  expect(text).not.toContain('sk-ant');
+  expect(JSON.parse(text).hasClaudeApiKey).toBe(true);
+});
+
+describe('DELETE /api/transactions', () => {
+  it.each([undefined, 'not json', 'null', '{}', '{"ids":[]}', '{"ids":"a"}', '{"ids":[1]}', '{"all":"true"}', '{"all":true,"ids":[]}'])(
+    'rejects %s without deleting',
+    async (body) => {
+      expect((await call(deleteTransactions, body, 'DELETE')).status).toBe(400);
+      expect(m.where).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['{"ids":["a"]}', '{"all":true}'])('accepts %s', async (body) => {
+    expect((await call(deleteTransactions, body, 'DELETE')).status).toBe(200);
+    expect(m.where).toHaveBeenCalledOnce();
+  });
+});

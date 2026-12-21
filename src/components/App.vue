@@ -25,7 +25,7 @@ import { transactionsAPI, type PaginationInfo } from '../utils/apiClient';
 const { addNotification } = useNotifications();
 const { categories, initializeDefaultCategories, addCategory } = useCategories();
 const { rules, initializeDefaultRules, addKeywordToCategory } = useCategorizationRules();
-const { canUseAIFeatures, getApiKey, getPrompt } = useSettings();
+const { canUseAIFeatures, getPrompt } = useSettings();
 const { user, isAuthenticated, isLoading: isAuthLoading, isInitialized: isAuthInitialized, checkAuth, logout } = useAuth();
 
 // Transactions from database
@@ -121,14 +121,12 @@ const handleUpload = async (uploadedTransactions: Transaction[]) => {
 
   // Step 1: Clean descriptions with AI (if enabled)
   if (canUseAIFeatures.value) {
-    const apiKey = getApiKey();
     isCleaningDescriptions.value = true;
 
     try {
       const cleaningResult = await cleanTransactionDescriptions(
         uniqueTransactions,
         {
-          apiKey: apiKey || '',
           customPrompt: getPrompt(),
         }
       );
@@ -324,13 +322,7 @@ const deleteAllTransactions = async () => {
 
 const bulkCleanDescriptions = async (transactionIds: string[]) => {
   if (!canUseAIFeatures.value) {
-    addNotification('AI cleaning requires an API key. Please configure it in settings.', 'warning', 5000);
-    return;
-  }
-
-  const apiKey = getApiKey();
-  if (!apiKey) {
-    addNotification('Please set your Claude API key in settings', 'warning', 5000);
+    addNotification('AI cleaning is turned off. Enable it in settings.', 'warning', 5000);
     return;
   }
 
@@ -347,7 +339,6 @@ const bulkCleanDescriptions = async (transactionIds: string[]) => {
     const cleaningResult = await cleanTransactionDescriptions(
       selectedTransactions,
       {
-        apiKey,
         customPrompt: getPrompt(),
       }
     );
